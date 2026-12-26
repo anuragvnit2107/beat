@@ -12,6 +12,7 @@ import {
   RefreshCw,
   RotateCcw,
   Search,
+  Shuffle,
   SlidersHorizontal,
   Sparkles,
   Sun,
@@ -35,6 +36,8 @@ import {
   MusicFolder,
   PlaybackMode,
   ScanProgress,
+  ShuffleMode,
+  ShuffleNoRepeatScope,
   SurfaceStyle,
   ThemeMode,
 } from '../types/music';
@@ -71,7 +74,10 @@ interface SettingsViewProps {
   scanProgress: ScanProgress;
   sleepMinutes: number | null;
   resolvedZoom: ResolvedUiZoom;
+  shufflePlayedCount: number;
+  shufflePoolCount: number;
   onUpdateSettings: (patch: Partial<AppSettings>) => void;
+  onResetShuffleCycle: () => void;
   onAddFolder: () => void;
   onScanFolder: (folderId: string) => void;
   onRemoveFolder: (folderId: string) => void;
@@ -170,7 +176,10 @@ export function SettingsView({
   scanProgress,
   sleepMinutes,
   resolvedZoom,
+  shufflePlayedCount,
+  shufflePoolCount,
   onUpdateSettings,
+  onResetShuffleCycle,
   onAddFolder,
   onScanFolder,
   onRemoveFolder,
@@ -1364,7 +1373,7 @@ export function SettingsView({
                   Playback &amp; Lyrics
                 </h2>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 2xl:grid-cols-2 gap-x-6 gap-y-3.5">
                   <label className="flex items-center justify-between gap-3 text-[13px]">
                     <span className="text-[var(--text-primary)]">Playback speed</span>
                     <select
@@ -1471,6 +1480,130 @@ export function SettingsView({
                       <option value={60}>60 min</option>
                     </select>
                   </label>
+                </div>
+
+                {/* Smart Shuffle & Flow */}
+                <div className="pt-4 border-t border-[var(--border-subtle)] space-y-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Shuffle size={14} className="text-accent shrink-0" aria-hidden="true" />
+                      <h3 className="text-[13.5px] font-semibold text-[var(--text-primary)]">
+                        Smart Shuffle &amp; Flow
+                      </h3>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11.5px] font-medium text-[var(--text-secondary)] tabular-nums">
+                        {shufflePlayedCount} / {shufflePoolCount} played
+                      </span>
+                      <button
+                        type="button"
+                        onClick={onResetShuffleCycle}
+                        disabled={shufflePoolCount === 0}
+                        className="glass-btn px-2.5 py-1 rounded-full text-[11.5px] font-semibold flex items-center gap-1.5 disabled:opacity-45"
+                      >
+                        <RotateCcw size={12} />
+                        <span>Reset cycle</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <p className="text-[12px] text-[var(--text-secondary)] leading-relaxed">
+                    Plays every song once before repeating, spreads out same-artist tracks (or keeps whole albums in order), and adapts weights using favorites, play counts, finishes, and skips.
+                  </p>
+
+                  <div className="grid grid-cols-1 2xl:grid-cols-2 gap-x-6 gap-y-3.5">
+                    <label className="flex items-center justify-between gap-3 text-[13px]">
+                      <span className="text-[var(--text-primary)] whitespace-nowrap">Shuffle style</span>
+                      <select
+                        value={settings.shuffleSettings.mode}
+                        onChange={(e) =>
+                          onUpdateSettings({
+                            shuffleSettings: {
+                              ...settings.shuffleSettings,
+                              mode: e.target.value as ShuffleMode,
+                            },
+                          })
+                        }
+                        className="px-2.5 py-1 rounded-lg bg-[var(--bg-surface-strong)] border border-[var(--border-subtle)] text-[12.5px] shrink-0"
+                      >
+                        <option value="smart">Smart balanced</option>
+                        <option value="artist-spaced">Artist-spaced</option>
+                        <option value="album">Whole albums</option>
+                      </select>
+                    </label>
+
+                    <label className="flex items-center justify-between gap-3 text-[13px]">
+                      <span className="text-[var(--text-primary)] whitespace-nowrap">No-repeat scope</span>
+                      <select
+                        value={settings.shuffleSettings.noRepeatScope}
+                        onChange={(e) =>
+                          onUpdateSettings({
+                            shuffleSettings: {
+                              ...settings.shuffleSettings,
+                              noRepeatScope: e.target.value as ShuffleNoRepeatScope,
+                            },
+                          })
+                        }
+                        className="px-2.5 py-1 rounded-lg bg-[var(--bg-surface-strong)] border border-[var(--border-subtle)] text-[12.5px] shrink-0"
+                      >
+                        <option value="queue">Current queue</option>
+                        <option value="library">Entire library</option>
+                      </select>
+                    </label>
+
+                    <label className="flex items-center justify-between gap-3 text-[13px]">
+                      <span className="text-[var(--text-primary)]">Artist spacing</span>
+                      <input
+                        type="checkbox"
+                        checked={settings.shuffleSettings.artistSpacing}
+                        onChange={(e) =>
+                          onUpdateSettings({
+                            shuffleSettings: {
+                              ...settings.shuffleSettings,
+                              artistSpacing: e.target.checked,
+                            },
+                          })
+                        }
+                        className="w-4 h-4 shrink-0"
+                      />
+                    </label>
+
+                    <label className="flex items-center justify-between gap-3 text-[13px]">
+                      <span className="text-[var(--text-primary)]">Skip &amp; play awareness</span>
+                      <input
+                        type="checkbox"
+                        checked={settings.shuffleSettings.skipPlayAware}
+                        onChange={(e) =>
+                          onUpdateSettings({
+                            shuffleSettings: {
+                              ...settings.shuffleSettings,
+                              skipPlayAware: e.target.checked,
+                            },
+                          })
+                        }
+                        className="w-4 h-4 shrink-0"
+                      />
+                    </label>
+
+                    <label className="flex items-center justify-between gap-3 text-[13px] 2xl:col-span-2">
+                      <span className="text-[var(--text-primary)]">
+                        Auto-reset cycle when every song has played
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={settings.shuffleSettings.autoResetCycle}
+                        onChange={(e) =>
+                          onUpdateSettings({
+                            shuffleSettings: {
+                              ...settings.shuffleSettings,
+                              autoResetCycle: e.target.checked,
+                            },
+                          })
+                        }
+                        className="w-4 h-4"
+                      />
+                    </label>
+                  </div>
                 </div>
               </section>
             )}

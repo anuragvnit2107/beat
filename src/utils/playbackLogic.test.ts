@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   buildM3uContent,
   computeDuplicateKey,
+  computeTrackShuffleWeight,
   deduplicateTracks,
   detectAudioMimeFromBytes,
   findMatchingDuplicateTrack,
@@ -18,6 +19,9 @@ import {
   normalizeAudioMimeType,
   parseM3uContent,
   reorderList,
+  sanitizeShuffleSettings,
+  selectSmartShuffleTrackIndex,
+  sortAlbumTracksInOrder,
 } from './playbackLogic';
 import { Track } from '../types/music';
 
@@ -216,6 +220,10 @@ function makeTestTrack(overrides: Partial<Track> = {}): Track {
     lastModified: overrides.lastModified ?? 1000,
     dateAdded: overrides.dateAdded ?? 1000,
     playCount: overrides.playCount ?? 0,
+    skipCount: overrides.skipCount,
+    finishCount: overrides.finishCount,
+    rating: overrides.rating,
+    trackNumber: overrides.trackNumber,
     favorite: overrides.favorite ?? false,
     missing: overrides.missing ?? false,
     hasArtwork: overrides.hasArtwork ?? false,
@@ -358,4 +366,180 @@ test('deduplicateTracks keeps richest copy, merges user state, and remaps remove
   assert.equal(res.updatedTracks.length, 1);
   assert.equal(res.updatedTracks[0].id, 'folder_dup');
 });
+
+test('sanitizeShuffleSettings preserves valid values and falls back safely', () => {
+  assert.deepEqual(sanitizeShuffleSettings(undefined), {
+    mode: 'smart',
+    artistSpacing: true,
+    skipPlayAware: true,
+    noRepeatScope: 'queue',
+    autoResetCycle: true,
+  });
+  assert.deepEqual(
+    sanitizeShuffleSettings({
+      mode: 'album',
+      artistSpacing: false,
+      skipPlayAware: true,
+      noRepeatScope: 'library',
+      autoResetCycle: false,
+    }),
+    {
+      mode: 'album',
+      artistSpacing: false,
+      skipPlayAware: true,
+      noRepeatScope: 'library',
+      autoResetCycle: false,
+    }
+  );
+  assert.equal(sanitizeShuffleSettings({ mode: 'invalid' as never }).mode, 'smart');
+});
+
+test('computeTrackShuffleWeight rewards favorites/finishes and dampens skipped tracks without starving', () => {
+  const skipped = makeTestTrack({
+    id: 'skip_me',
+    favorite: false,
+    playCount: 5,
+    skipCount: 10,
+    finishCount: 0,
+    rating: 1,
+  });
+  const loved = makeTestTrack({
+    id: 'love_me',
+    favorite: true,
+    playCount: 12,
+    skipCount: 0,
+    finishCount: 10,
+    rating: 5,
+  });
+
+  const skipW = computeTrackShuffleWeight(skipped, true);
+  const loveW = computeTrackShuffleWeight(loved, true);
+  assert.ok(skipW >= 0.25, 'Skipped tracks retain positive weight for no-repeat cycles');
+  assert.ok(loveW > skipW * 3, 'Loved/finished tracks get strongly higher weight than frequently skipped tracks');
+  assert.equal(computeTrackShuffleWeight(skipped, false), 1);
+  assert.equal(computeTrackShuffleWeight(loved, false), 1);
+});
+
+test('selectSmartShuffleTrackIndex enforces no-repeat cycles and respects autoResetCycle', () => {
+  const list = [
+    makeTestTrack({ id: 'a', artist: 'A1' }),
+    makeTestTrack({ id: 'b', artist: 'A2' }),
+    makeTestTrack({ id: 'c', artist: 'A3' }),
+  ];
+
+  // Stop when all played and autoResetCycle = false
+  const stopped = selectSmartShuffleTrackIndex({
+    tracks: list,
+    currentIndex: 2,
+    playedIds: new Set(['a', 'b', 'c']),
+    settings: { autoResetCycle: false },
+    randomValue: 0,
+  });
+  assert.equal(stopped.index, -1);
+  assert.equal(stopped.cycleComplete, true);
+  assert.equal(stopped.cycleReset, false);
+
+  // Reset cycle excluding current track when autoResetCycle = true
+  const reset = selectSmartShuffleTrackIndex({
+    tracks: list,
+    currentIndex: 2,
+    playedIds: new Set(['a', 'b', 'c']),
+    settings: { autoResetCycle: true },
+    randomValue: 0,
+  });
+  assert.notEqual(reset.index, 2);
+  assert.equal(reset.cycleReset, true);
+});
+
+test('selectSmartShuffleTrackIndex spaces out same-artist tracks when alternatives exist', () => {
+  const list = [
+    makeTestTrack({ id: 'a1', artist: 'Artist A' }),
+    makeTestTrack({ id: 'a2', artist: 'Artist A' }),
+    makeTestTrack({ id: 'b1', artist: 'Artist B' }),
+  ];
+
+  const picked = selectSmartShuffleTrackIndex({
+    tracks: list,
+    currentIndex: 0,
+    playedIds: new Set(['a1']),
+    recentArtistKeys: ['artist a'],
+    settings: { mode: 'artist-spaced', artistSpacing: true, skipPlayAware: false },
+    randomValue: 0,
+  });
+  assert.equal(list[picked.index].id, 'b1');
+
+  // Falls back gracefully when only same-artist tracks remain unplayed
+  const fallback = selectSmartShuffleTrackIndex({
+    tracks: list,
+    currentIndex: 2,
+    playedIds: new Set(['a1', 'b1']),
+    recentArtistKeys: ['artist a', 'artist b'],
+    settings: { mode: 'artist-spaced', artistSpacing: true, skipPlayAware: false },
+    randomValue: 0,
+  });
+  assert.equal(list[fallback.index].id, 'a2');
+});
+
+test('selectSmartShuffleTrackIndex plays whole albums in intended track order', () => {
+  const list = [
+    makeTestTrack({ id: 'alb1_t3', artist: 'Nova', album: 'Stars', trackNumber: 3 }),
+    makeTestTrack({ id: 'alb1_t1', artist: 'Nova', album: 'Stars', trackNumber: 1 }),
+    makeTestTrack({ id: 'alb1_t2', artist: 'Nova', album: 'Stars', trackNumber: 2 }),
+    makeTestTrack({ id: 'alb2_t1', artist: 'Echo', album: 'Waves', trackNumber: 1 }),
+    makeTestTrack({ id: 'alb2_t2', artist: 'Echo', album: 'Waves', trackNumber: 2 }),
+  ];
+
+  const ordered = sortAlbumTracksInOrder(list.slice(0, 3));
+  assert.deepEqual(
+    ordered.map((t) => t.id),
+    ['alb1_t1', 'alb1_t2', 'alb1_t3']
+  );
+
+  // Starting on alb1_t1 must advance to alb1_t2, then alb1_t3, then alb2_t1
+  const step1 = selectSmartShuffleTrackIndex({
+    tracks: list,
+    currentIndex: 1, // alb1_t1
+    playedIds: new Set(['alb1_t1']),
+    settings: { mode: 'album', artistSpacing: true, skipPlayAware: false },
+    randomValue: 0,
+  });
+  assert.equal(list[step1.index].id, 'alb1_t2');
+
+  const step2 = selectSmartShuffleTrackIndex({
+    tracks: list,
+    currentIndex: 2, // alb1_t2
+    playedIds: new Set(['alb1_t1', 'alb1_t2']),
+    settings: { mode: 'album', artistSpacing: true, skipPlayAware: false },
+    randomValue: 0,
+  });
+  assert.equal(list[step2.index].id, 'alb1_t3');
+
+  const step3 = selectSmartShuffleTrackIndex({
+    tracks: list,
+    currentIndex: 0, // alb1_t3
+    playedIds: new Set(['alb1_t1', 'alb1_t2', 'alb1_t3']),
+    settings: { mode: 'album', artistSpacing: true, skipPlayAware: false },
+    randomValue: 0,
+  });
+  assert.equal(list[step3.index].id, 'alb2_t1');
+});
+
+test('selectSmartShuffleTrackIndex weights picks toward favored tracks over skipped ones', () => {
+  const list = [
+    makeTestTrack({ id: 'cur', artist: 'X' }),
+    makeTestTrack({ id: 'skipped', artist: 'Y', skipCount: 12, finishCount: 0, rating: 1 }),
+    makeTestTrack({ id: 'fav', artist: 'Z', favorite: true, finishCount: 10, skipCount: 0, rating: 5 }),
+  ];
+
+  // With randomValue=0.5, the heavier favorite track occupies the majority of the weight interval
+  const picked = selectSmartShuffleTrackIndex({
+    tracks: list,
+    currentIndex: 0,
+    playedIds: new Set(['cur']),
+    settings: { mode: 'smart', artistSpacing: false, skipPlayAware: true },
+    randomValue: 0.5,
+  });
+  assert.equal(list[picked.index].id, 'fav');
+});
+
 

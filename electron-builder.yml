@@ -9,10 +9,17 @@ directories:
 files:
   - dist/**/*
   - electron/**/*
-  - build/icon.png
-  - build/icon.ico
+  - build/icon*.png
+  - build/icon*.ico
   - package.json
   - "!electron/*.test.*"
+
+extraResources:
+  - from: build
+    to: icons
+    filter:
+      - icon*.png
+      - icon*.ico
 
 extraMetadata:
   main: electron/main.cjs
@@ -31,6 +38,7 @@ win:
 nsis:
   oneClick: false
   perMachine: false
+  allowElevation: true
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
@@ -38,6 +46,8 @@ nsis:
   deleteAppDataOnUninstall: false
   installerIcon: build/icon.ico
   uninstallerIcon: build/icon.ico
+  installerHeaderIcon: build/icon.ico
+  menuCategory: true
 
 fileAssociations:
   - ext: mp3

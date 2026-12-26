@@ -11,6 +11,7 @@ import {
   SkipForward,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -228,7 +229,7 @@ export function MiniPlayer({
     };
   }, [dimensions, viewport]);
 
-  // Close volume popover when clicking outside
+  // Close volume bar when clicking outside or pressing Escape
   useEffect(() => {
     if (!showVolume) return;
     const onOutside = (e: MouseEvent) => {
@@ -236,8 +237,17 @@ export function MiniPlayer({
         setShowVolume(false);
       }
     };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowVolume(false);
+      }
+    };
     document.addEventListener('mousedown', onOutside);
-    return () => document.removeEventListener('mousedown', onOutside);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onOutside);
+      document.removeEventListener('keydown', onKeyDown);
+    };
   }, [showVolume]);
 
   const handleDragStart = (e: React.PointerEvent<HTMLElement>) => {
@@ -446,155 +456,181 @@ export function MiniPlayer({
           </div>
         </div>
 
-        {/* Bottom Row: Full-width symmetric row of all 7 circular transport controls */}
-        <div className="flex items-center justify-between gap-1.5 sm:gap-2 pt-3.5 sm:pt-4">
-          {/* 1. Repeat */}
-          <button
-            type="button"
-            onClick={onCycleRepeat}
-            title={`Repeat: ${repeatMode}`}
-            aria-label={`Repeat mode: ${repeatMode}`}
-            className={`cursor-spotlight w-9 h-9 sm:w-[42px] sm:h-[42px] rounded-full flex items-center justify-center ${
-              !shuffle && repeatMode !== 'off'
-                ? 'glass-btn-active'
-                : 'mini-widget-btn'
-            }`}
-          >
-            <RepeatIcon size={16} strokeWidth={2.2} />
-          </button>
-
-          {/* 2. Volume + floating popover slider */}
-          <div className="relative" ref={volumeRef} data-no-drag="true">
-            <button
-              type="button"
-              onClick={() => setShowVolume((v) => !v)}
-              onDoubleClick={onToggleMute}
-              title={muted || volume === 0 ? 'Unmute' : 'Volume'}
-              aria-label="Adjust volume"
-              aria-expanded={showVolume}
-              className="cursor-spotlight mini-widget-btn w-9 h-9 sm:w-[42px] sm:h-[42px] rounded-full flex items-center justify-center"
+        {/* Bottom Row: Full-width symmetric transport controls OR inline non-overlapping volume bar */}
+        <div ref={volumeRef} data-no-drag="true" className="pt-3.5 sm:pt-4">
+          {showVolume ? (
+            <div
+              role="group"
+              aria-label="Volume control"
+              className={`w-full h-11 sm:h-[54px] px-2.5 sm:px-3.5 rounded-full border flex items-center gap-2.5 overflow-hidden backdrop-blur-xl shadow-lg ${
+                isDark
+                  ? 'bg-black/45 border-white/15 text-white'
+                  : 'bg-white/75 border-black/10 text-[#141722]'
+              }`}
             >
-              {muted || volume === 0 ? (
-                <VolumeX size={16} strokeWidth={2.2} />
-              ) : (
-                <Volume2 size={16} strokeWidth={2.2} />
-              )}
-            </button>
-
-            {showVolume && (
-              <div
-                className="absolute bottom-13 left-1/2 -translate-x-1/2 px-3 py-2.5 rounded-2xl border shadow-2xl flex items-center gap-2.5 w-40 backdrop-blur-xl bg-[var(--bg-surface-strong)] border-[var(--accent-border)] z-30"
+              <button
+                type="button"
+                onClick={onToggleMute}
+                title={muted || volume === 0 ? 'Unmute' : 'Mute'}
+                aria-label={muted || volume === 0 ? 'Unmute' : 'Mute'}
+                className="cursor-spotlight mini-widget-btn w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center shrink-0"
               >
-                <button
-                  type="button"
-                  onClick={onToggleMute}
-                  aria-label={muted ? 'Unmute' : 'Mute'}
-                  className="shrink-0 opacity-80 hover:opacity-100 text-[var(--text-primary)]"
-                >
-                  {muted || volume === 0 ? <VolumeX size={14} /> : <Volume2 size={14} />}
-                </button>
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.01}
-                  value={effectiveVolume}
-                  onChange={(e) => onVolumeChange(Number(e.target.value))}
-                  aria-label="Mini player volume"
-                  className="beats-slider flex-1"
-                  style={{
-                    background: `linear-gradient(to right, var(--accent-primary) ${
-                      effectiveVolume * 100
-                    }%, ${
-                      isDark ? 'rgba(255,255,255,0.2)' : 'rgba(23,33,58,0.15)'
-                    } ${effectiveVolume * 100}%)`,
-                    height: '4px',
-                    borderRadius: '999px',
-                  }}
+                {muted || volume === 0 ? (
+                  <VolumeX size={15} strokeWidth={2.2} />
+                ) : (
+                  <Volume2 size={15} strokeWidth={2.2} />
+                )}
+              </button>
+
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.01}
+                value={effectiveVolume}
+                onChange={(e) => onVolumeChange(Number(e.target.value))}
+                aria-label="Mini player volume"
+                className="beats-slider flex-1 min-w-0 w-full"
+                style={{
+                  background: `linear-gradient(to right, var(--accent-primary) ${
+                    effectiveVolume * 100
+                  }%, ${
+                    isDark ? 'rgba(255,255,255,0.22)' : 'rgba(23,33,58,0.16)'
+                  } ${effectiveVolume * 100}%)`,
+                  height: '4px',
+                  borderRadius: '999px',
+                }}
+              />
+
+              <span className="text-[11.5px] sm:text-[12px] font-semibold tabular-nums text-[var(--text-secondary)] w-9 text-right shrink-0">
+                {Math.round(effectiveVolume * 100)}%
+              </span>
+
+              <button
+                type="button"
+                onClick={() => setShowVolume(false)}
+                title="Close volume control"
+                aria-label="Close volume control"
+                className="cursor-spotlight mini-widget-btn w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center shrink-0"
+              >
+                <X size={15} strokeWidth={2.2} />
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center justify-between gap-1.5 sm:gap-2 min-h-[44px] sm:min-h-[54px]">
+              {/* 1. Repeat */}
+              <button
+                type="button"
+                onClick={onCycleRepeat}
+                title={`Repeat: ${repeatMode}`}
+                aria-label={`Repeat mode: ${repeatMode}`}
+                className={`cursor-spotlight w-9 h-9 sm:w-[42px] sm:h-[42px] rounded-full flex items-center justify-center ${
+                  !shuffle && repeatMode !== 'off'
+                    ? 'glass-btn-active'
+                    : 'mini-widget-btn'
+                }`}
+              >
+                <RepeatIcon size={16} strokeWidth={2.2} />
+              </button>
+
+              {/* 2. Volume toggle (opens inline bar inside this row) */}
+              <button
+                type="button"
+                onClick={() => setShowVolume(true)}
+                onDoubleClick={onToggleMute}
+                title={muted || volume === 0 ? 'Unmute' : `Volume: ${Math.round(effectiveVolume * 100)}%`}
+                aria-label="Adjust volume"
+                aria-expanded={showVolume}
+                className="cursor-spotlight mini-widget-btn w-9 h-9 sm:w-[42px] sm:h-[42px] rounded-full flex items-center justify-center"
+              >
+                {muted || volume === 0 ? (
+                  <VolumeX size={16} strokeWidth={2.2} />
+                ) : (
+                  <Volume2 size={16} strokeWidth={2.2} />
+                )}
+              </button>
+
+              {/* 3. Previous */}
+              <button
+                type="button"
+                onClick={onPrev}
+                disabled={!track}
+                title="Previous track"
+                aria-label="Previous track"
+                className="cursor-spotlight mini-widget-btn w-9 h-9 sm:w-[42px] sm:h-[42px] rounded-full flex items-center justify-center disabled:opacity-40"
+              >
+                <SkipBack size={16} fill="currentColor" strokeWidth={1.8} />
+              </button>
+
+              {/* 4. Prominent glowing solid accent Play/Pause circle */}
+              <button
+                type="button"
+                onClick={onTogglePlay}
+                disabled={!track}
+                title={isPlaying ? 'Pause' : 'Play'}
+                aria-label={isPlaying ? 'Pause' : 'Play'}
+                style={{
+                  background: 'var(--accent-primary)',
+                  boxShadow:
+                    '0 0 28px -2px var(--accent-glow-strong), 0 8px 22px -4px var(--accent-glow), inset 0 1.5px 0 rgba(255, 255, 255, 0.35)',
+                }}
+                className="cursor-spotlight w-11 h-11 sm:w-[54px] sm:h-[54px] rounded-full flex items-center justify-center text-white transition-all duration-150 hover:scale-105 hover:brightness-105 active:scale-95 disabled:opacity-45 shrink-0"
+              >
+                {isPlaying ? (
+                  <Pause size={22} fill="currentColor" strokeWidth={0} />
+                ) : (
+                  <Play size={22} fill="currentColor" strokeWidth={0} className="translate-x-0.5" />
+                )}
+              </button>
+
+              {/* 5. Next */}
+              <button
+                type="button"
+                onClick={onNext}
+                disabled={!track}
+                title="Next track"
+                aria-label="Next track"
+                className="cursor-spotlight mini-widget-btn w-9 h-9 sm:w-[42px] sm:h-[42px] rounded-full flex items-center justify-center disabled:opacity-40"
+              >
+                <SkipForward size={16} fill="currentColor" strokeWidth={1.8} />
+              </button>
+
+              {/* 6. Favorite */}
+              <button
+                type="button"
+                onClick={() => track && onToggleFavorite(track.id)}
+                disabled={!track}
+                title={track?.favorite ? 'Remove from favorites' : 'Add to favorites'}
+                aria-label={track?.favorite ? 'Remove from favorites' : 'Add to favorites'}
+                aria-pressed={Boolean(track?.favorite)}
+                className={`cursor-spotlight w-9 h-9 sm:w-[42px] sm:h-[42px] rounded-full flex items-center justify-center disabled:opacity-40 ${
+                  track?.favorite
+                    ? 'mini-widget-btn text-accent !border-[var(--accent-primary)]'
+                    : 'mini-widget-btn'
+                }`}
+              >
+                <Heart
+                  size={16}
+                  strokeWidth={2.2}
+                  fill={track?.favorite ? 'currentColor' : 'none'}
                 />
-              </div>
-            )}
-          </div>
+              </button>
 
-          {/* 3. Previous */}
-          <button
-            type="button"
-            onClick={onPrev}
-            disabled={!track}
-            title="Previous track"
-            aria-label="Previous track"
-            className="cursor-spotlight mini-widget-btn w-9 h-9 sm:w-[42px] sm:h-[42px] rounded-full flex items-center justify-center disabled:opacity-40"
-          >
-            <SkipBack size={16} fill="currentColor" strokeWidth={1.8} />
-          </button>
-
-          {/* 4. Prominent glowing solid accent Play/Pause circle */}
-          <button
-            type="button"
-            onClick={onTogglePlay}
-            disabled={!track}
-            title={isPlaying ? 'Pause' : 'Play'}
-            aria-label={isPlaying ? 'Pause' : 'Play'}
-            style={{
-              background: 'var(--accent-primary)',
-              boxShadow:
-                '0 0 28px -2px var(--accent-glow-strong), 0 8px 22px -4px var(--accent-glow), inset 0 1.5px 0 rgba(255, 255, 255, 0.35)',
-            }}
-            className="cursor-spotlight w-11 h-11 sm:w-[54px] sm:h-[54px] rounded-full flex items-center justify-center text-white transition-all duration-150 hover:scale-105 hover:brightness-105 active:scale-95 disabled:opacity-45 shrink-0"
-          >
-            {isPlaying ? (
-              <Pause size={22} fill="currentColor" strokeWidth={0} />
-            ) : (
-              <Play size={22} fill="currentColor" strokeWidth={0} className="translate-x-0.5" />
-            )}
-          </button>
-
-          {/* 5. Next */}
-          <button
-            type="button"
-            onClick={onNext}
-            disabled={!track}
-            title="Next track"
-            aria-label="Next track"
-            className="cursor-spotlight mini-widget-btn w-9 h-9 sm:w-[42px] sm:h-[42px] rounded-full flex items-center justify-center disabled:opacity-40"
-          >
-            <SkipForward size={16} fill="currentColor" strokeWidth={1.8} />
-          </button>
-
-          {/* 6. Favorite */}
-          <button
-            type="button"
-            onClick={() => track && onToggleFavorite(track.id)}
-            disabled={!track}
-            title={track?.favorite ? 'Remove from favorites' : 'Add to favorites'}
-            aria-label={track?.favorite ? 'Remove from favorites' : 'Add to favorites'}
-            aria-pressed={Boolean(track?.favorite)}
-            className={`cursor-spotlight w-9 h-9 sm:w-[42px] sm:h-[42px] rounded-full flex items-center justify-center disabled:opacity-40 ${
-              track?.favorite
-                ? 'mini-widget-btn text-accent !border-[var(--accent-primary)]'
-                : 'mini-widget-btn'
-            }`}
-          >
-            <Heart
-              size={16}
-              strokeWidth={2.2}
-              fill={track?.favorite ? 'currentColor' : 'none'}
-            />
-          </button>
-
-          {/* 7. Shuffle */}
-          <button
-            type="button"
-            onClick={onToggleShuffle}
-            title={shuffle ? 'Shuffle on' : 'Shuffle off'}
-            aria-label={shuffle ? 'Disable shuffle' : 'Enable shuffle'}
-            aria-pressed={shuffle}
-            className={`cursor-spotlight w-9 h-9 sm:w-[42px] sm:h-[42px] rounded-full flex items-center justify-center ${
-              shuffle ? 'glass-btn-active' : 'mini-widget-btn'
-            }`}
-          >
-            <Shuffle size={16} strokeWidth={2.2} />
-          </button>
+              {/* 7. Shuffle */}
+              <button
+                type="button"
+                onClick={onToggleShuffle}
+                title={shuffle ? 'Shuffle on' : 'Shuffle off'}
+                aria-label={shuffle ? 'Disable shuffle' : 'Enable shuffle'}
+                aria-pressed={shuffle}
+                className={`cursor-spotlight w-9 h-9 sm:w-[42px] sm:h-[42px] rounded-full flex items-center justify-center ${
+                  shuffle ? 'glass-btn-active' : 'mini-widget-btn'
+                }`}
+              >
+                <Shuffle size={16} strokeWidth={2.2} />
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </section>

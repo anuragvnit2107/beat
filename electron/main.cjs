@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } = require('electron');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const http = require('node:http');
@@ -36,7 +36,29 @@ if (process.platform === 'win32') {
 }
 
 const DIST_DIR = path.resolve(__dirname, '..', 'dist');
-const ICON_PATH = path.resolve(__dirname, '..', 'build', 'icon.png');
+const ICON_FALLBACK_PATH = path.resolve(__dirname, '..', 'build', 'icon.png');
+function resolveThemeIcon(theme) {
+  const isLight = theme === 'light';
+  const names =
+    process.platform === 'win32'
+      ? isLight
+        ? ['icon-light.ico', 'icon-light.png', 'icon.ico', 'icon.png']
+        : ['icon-dark.ico', 'icon-dark.png', 'icon.ico', 'icon.png']
+      : isLight
+        ? ['icon-light.png', 'icon.png']
+        : ['icon-dark.png', 'icon.png'];
+  const bases = [
+    process.resourcesPath ? path.join(process.resourcesPath, 'icons') : '',
+    path.resolve(__dirname, '..', 'build'),
+  ].filter(Boolean);
+  for (const base of bases) {
+    for (const name of names) {
+      const candidate = path.join(base, name);
+      if (fs.existsSync(candidate)) return candidate;
+    }
+  }
+  return fs.existsSync(ICON_FALLBACK_PATH) ? ICON_FALLBACK_PATH : undefined;
+}
 const SESSION_COOKIE_NAME = 'beats_session';
 const MAX_JSON_BYTES = 8 * 1024 * 1024;
 const MAX_AUDIO_UPLOAD_BYTES = 250 * 1024 * 1024;
@@ -45,7 +67,7 @@ let mainWindow = null;
 let localServer = null;
 let serverUrl = '';
 let sessionToken = crypto.randomBytes(32).toString('hex');
-let currentTheme = 'dark';
+let currentTheme = nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
 let normalBounds = { width: 1280, height: 820 };
 let currentMode = 'normal';
 
@@ -863,7 +885,7 @@ function createWindow() {
     minHeight: 600,
     show: false,
     title: 'Beats',
-    icon: fs.existsSync(ICON_PATH) ? ICON_PATH : undefined,
+    icon: resolveThemeIcon(currentTheme),
     backgroundColor: currentTheme === 'dark' ? '#09090b' : '#f4f6fb',
     autoHideMenuBar: true,
     frame: true,
@@ -924,6 +946,14 @@ function handleDesktopAction(payload) {
     currentTheme = payload.theme === 'light' ? 'light' : 'dark';
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.setBackgroundColor(currentTheme === 'dark' ? '#09090b' : '#f4f6fb');
+      const nextIcon = resolveThemeIcon(currentTheme);
+      if (nextIcon && typeof mainWindow.setIcon === 'function') {
+        try {
+          mainWindow.setIcon(nextIcon);
+        } catch {
+          // Ignore transient icon swap errors
+        }
+      }
       if (process.platform === 'win32' && typeof mainWindow.setTitleBarOverlay === 'function') {
         mainWindow.setTitleBarOverlay({
           color: currentTheme === 'dark' ? '#0f1014' : '#ffffff',

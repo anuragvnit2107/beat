@@ -19,6 +19,18 @@ export type RepeatMode = 'off' | 'all' | 'one';
 
 export type PlaybackMode = 'sequential' | 'repeat-all' | 'repeat-one' | 'shuffle';
 
+export type ShuffleMode = 'smart' | 'artist-spaced' | 'album';
+
+export type ShuffleNoRepeatScope = 'queue' | 'library';
+
+export interface ShuffleSettings {
+  mode: ShuffleMode;
+  artistSpacing: boolean;
+  skipPlayAware: boolean;
+  noRepeatScope: ShuffleNoRepeatScope;
+  autoResetCycle: boolean;
+}
+
 export type CursorResponsivity = 'off' | 'subtle' | 'balanced' | 'high';
 
 export type VisualizerMode = 'waveform' | 'spectrum' | 'minimal';
@@ -53,6 +65,9 @@ export interface Track {
   lastModified: number;
   dateAdded: number;
   playCount: number;
+  skipCount?: number;
+  finishCount?: number;
+  rating?: number; // optional 1-5 user rating
   lastPlayed?: number;
   favorite: boolean;
   missing?: boolean;
@@ -194,6 +209,7 @@ export interface AppSettings {
   muted: boolean;
   repeatMode: RepeatMode;
   shuffle: boolean;
+  shuffleSettings: ShuffleSettings;
   visualizerMode: VisualizerMode;
   cursorResponsivity: CursorResponsivity;
   playbackRate: number;

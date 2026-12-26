@@ -29,18 +29,24 @@ jobs:
       - name: Install Electron packager tools
         run: npm install --no-save electron electron-builder
 
-      - name: Ensure Windows icon exists
+      - name: Verify dark and light Windows icons exist
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path build | Out-Null
           if (-not (Test-Path build/icon.png)) {
-            Copy-Item public/icons/beats-512.png build/icon.png
+            Copy-Item public/icons/beats-dark-512.png build/icon.png
+          }
+          foreach ($f in @("build/icon.ico", "build/icon-dark.ico", "build/icon-light.ico", "build/icon-dark.png", "build/icon-light.png")) {
+            if (-not (Test-Path $f)) {
+              Write-Error "Missing required icon file: $f"
+              exit 1
+            }
           }
 
       - name: Type-check and run unit tests
         run: |
           npm run lint
-          npx tsx --test electron/helpers.test.ts src/utils/playbackLogic.test.ts src/utils/lyricsFolder.test.ts src/utils/settingsSearch.test.ts
+          npx tsx --test electron/helpers.test.ts src/utils/playbackLogic.test.ts src/utils/lyricsFolder.test.ts src/utils/settingsSearch.test.ts src/audio/soundEffectsDsp.test.ts src/audio/deepFieldDsp.test.ts
 
       - name: Build web frontend bundle
         run: npm run build

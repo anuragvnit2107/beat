@@ -1,6 +1,11 @@
 import { DEFAULT_AUDIO_DSP, sanitizeAudioDspSettings } from '../audio/deepFieldDsp';
 import { DEFAULT_SOUND_EFFECTS, sanitizeSoundEffectsSettings } from '../audio/soundEffectsDsp';
-import { detectAudioMimeFromBytes, normalizeAudioMimeType } from '../utils/playbackLogic';
+import {
+  DEFAULT_SHUFFLE_SETTINGS,
+  detectAudioMimeFromBytes,
+  normalizeAudioMimeType,
+  sanitizeShuffleSettings,
+} from '../utils/playbackLogic';
 import {
   AppSettings,
   HistoryEntry,
@@ -23,6 +28,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   muted: false,
   repeatMode: 'off',
   shuffle: false,
+  shuffleSettings: { ...DEFAULT_SHUFFLE_SETTINGS },
   visualizerMode: 'minimal',
   cursorResponsivity: 'balanced',
   playbackRate: 1,
@@ -260,6 +266,7 @@ export async function loadSettings(): Promise<AppSettings> {
   if (!row) {
     return {
       ...DEFAULT_SETTINGS,
+      shuffleSettings: sanitizeShuffleSettings(DEFAULT_SHUFFLE_SETTINGS),
       audioDsp: sanitizeAudioDspSettings(DEFAULT_AUDIO_DSP),
       soundEffects: sanitizeSoundEffectsSettings(DEFAULT_SOUND_EFFECTS),
     };
@@ -267,6 +274,7 @@ export async function loadSettings(): Promise<AppSettings> {
   const merged = {
     ...DEFAULT_SETTINGS,
     ...row.value,
+    shuffleSettings: sanitizeShuffleSettings(row.value?.shuffleSettings),
     audioDsp: sanitizeAudioDspSettings(row.value?.audioDsp),
     soundEffects: sanitizeSoundEffectsSettings(row.value?.soundEffects),
   };

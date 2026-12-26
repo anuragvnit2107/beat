@@ -83,6 +83,7 @@ import {
   isSupportedAudioFile,
   parseM3uContent,
   reorderList,
+  selectSmartShuffleTrackIndex,
   stripExtension,
 } from './utils/playbackLogic';
 import {
@@ -207,6 +208,10 @@ export default function App() {
   const lastSavedPosRef = useRef(0);
   const volumeHudTimerRef = useRef<number | null>(null);
   const shufflePlayedIdsRef = useRef<Set<string>>(new Set());
+  const recentArtistKeysRef = useRef<string[]>([]);
+  const [shufflePlayedVersion, setShufflePlayedVersion] = useState(0);
+  const currentTimeRef = useRef(0);
+  const durationRef = useRef(0);
 
   // Mutable refs for audio callbacks so we avoid stale closures
   const stateRef = useRef({
@@ -259,6 +264,18 @@ export default function App() {
     document.documentElement.dataset.surface = settings.surfaceStyle;
     document.documentElement.dataset.cursor = settings.cursorResponsivity || 'balanced';
     document.documentElement.classList.toggle('desktop-app-mode', isDesktopApp);
+    // Keep favicon and theme-color synced with dark/light app icon
+    const iconHref =
+      settings.theme === 'light' ? '/icons/beats-light-192.png' : '/icons/beats-dark-192.png';
+    const appleHref =
+      settings.theme === 'light' ? '/icons/beats-light-180.png' : '/icons/beats-dark-180.png';
+    document.querySelectorAll<HTMLLinkElement>('link[rel="icon"]').forEach((link) => {
+      link.href = iconHref;
+    });
+    const appleLink = document.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]');
+    if (appleLink) appleLink.href = appleHref;
+    const themeMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (themeMeta) themeMeta.content = settings.theme === 'light' ? '#f4f6fb' : '#000000';
     if (isDesktopApp) {
       setNativeWindowTheme(settings.theme);
     }
@@ -597,7 +614,11 @@ export default function App() {
     try {
       new Notification(track.title, {
         body: `${track.artist} · ${track.album}`,
-        icon: track.artworkUrl || '/icons/beats-192.png',
+        icon:
+          track.artworkUrl ||
+          (stateRef.current.settings.theme === 'light'
+            ? '/icons/beats-light-192.png'
+            : '/icons/beats-dark-192.png'),
         silent: true,
       });
     } catch {
@@ -634,9 +655,16 @@ export default function App() {
 
       setCurrentTrackId(track.id);
       setCurrentTime(startAtSec);
+      currentTimeRef.current = startAtSec;
       setDuration(track.duration || 0);
+      durationRef.current = track.duration || 0;
+      const artistNorm = (track.artist || '').toLowerCase().trim().replace(/\s+/g, ' ');
+      if (artistNorm && artistNorm !== 'unknown artist' && artistNorm !== 'unknown') {
+        recentArtistKeysRef.current = [...recentArtistKeysRef.current.slice(-5), artistNorm];
+      }
       if (stateRef.current.settings.shuffle) {
         shufflePlayedIdsRef.current.add(track.id);
+        setShufflePlayedVersion((v) => v + 1);
       }
       updateSettings({ lastTrackId: track.id, lastPositionSec: startAtSec });
 
@@ -671,6 +699,26 @@ export default function App() {
 
       if (allTracks.length === 0) return;
 
+      // Record finish or early skip awareness metrics on the outgoing track
+      if (currId) {
+        const playedSec = currentTimeRef.current;
+        const durSec = durationRef.current || allTracks.find((t) => t.id === currId)?.duration || 0;
+        const isEarlySkip =
+          !isAutoEnd && playedSec >= 1 && (playedSec < 30 || (durSec > 0 && playedSec / durSec < 0.25));
+        if (isAutoEnd || isEarlySkip) {
+          setTracks((prev) =>
+            prev.map((t) => {
+              if (t.id !== currId) return t;
+              const updated: Track = isAutoEnd
+                ? { ...t, finishCount: (t.finishCount || 0) + 1 }
+                : { ...t, skipCount: (t.skipCount || 0) + 1 };
+              void saveTrackMetadataOnly(updated);
+              return updated;
+            })
+          );
+        }
+      }
+
       // Queue takes priority over normal playback sequence (unless Repeat One auto-loops)
       if (!(!curSettings.shuffle && curSettings.repeatMode === 'one' && isAutoEnd) && qIds.length > 0) {
         const [nextId, ...rest] = qIds;
@@ -682,41 +730,62 @@ export default function App() {
         }
       }
 
+      const useLibraryScope =
+        curSettings.shuffle && curSettings.shuffleSettings?.noRepeatScope === 'library';
       const activeIds =
-        orderIds.length > 0
+        !useLibraryScope && orderIds.length > 0
           ? orderIds.filter((id) => allTracks.some((t) => t.id === id))
           : allTracks.map((t) => t.id);
       if (activeIds.length === 0) return;
 
       const currentIdx = currId ? activeIds.indexOf(currId) : -1;
 
-      // Build smart non-repeating shuffle played index list (keeps backed-out tracks marked played!)
-      const playedSet = shufflePlayedIdsRef.current;
-      const playedIndices: number[] = [];
       if (curSettings.shuffle) {
-        activeIds.forEach((id, idx) => {
-          if (playedSet.has(id)) playedIndices.push(idx);
+        const tracksByIdMap = new Map(allTracks.map((t) => [t.id, t]));
+        const poolTracks = activeIds
+          .map((id) => tracksByIdMap.get(id))
+          .filter((t): t is Track => Boolean(t));
+        const mappedCurrentIdx = currId ? poolTracks.findIndex((t) => t.id === currId) : -1;
+
+        const result = selectSmartShuffleTrackIndex({
+          tracks: poolTracks,
+          currentIndex: mappedCurrentIdx,
+          playedIds: shufflePlayedIdsRef.current,
+          recentArtistKeys: recentArtistKeysRef.current,
+          settings: curSettings.shuffleSettings,
         });
-        if (currentIdx >= 0 && !playedSet.has(activeIds[currentIdx])) {
-          playedSet.add(activeIds[currentIdx]);
-          playedIndices.push(currentIdx);
+
+        if (result.cycleReset) {
+          shufflePlayedIdsRef.current = new Set(currId ? [currId] : []);
+          setShufflePlayedVersion((v) => v + 1);
+          notify('Shuffle cycle completed — starting a fresh round.', 'info');
         }
-        // Reset cycle cleanly if every track in the active list has been played
-        if (playedIndices.length >= activeIds.length && activeIds.length > 1) {
-          playedSet.clear();
-          if (currentIdx >= 0) playedSet.add(activeIds[currentIdx]);
-          playedIndices.length = 0;
-          if (currentIdx >= 0) playedIndices.push(currentIdx);
+
+        if (result.index === -1 || !poolTracks[result.index]) {
+          setIsPlaying(false);
+          if (result.cycleComplete && !curSettings.shuffleSettings?.autoResetCycle) {
+            notify('All songs in this shuffle cycle have played.', 'info');
+          }
+          return;
         }
+
+        const nextTrack = poolTracks[result.index];
+        const nextActiveIdx = activeIds.indexOf(nextTrack.id);
+        if (currentIdx >= 0 && nextActiveIdx >= 0 && nextActiveIdx !== currentIdx) {
+          setShuffleHistory((prev) => [...prev.slice(-99), currentIdx]);
+        }
+        shufflePlayedIdsRef.current.add(nextTrack.id);
+        setShufflePlayedVersion((v) => v + 1);
+        void playTrack(nextTrack);
+        return;
       }
 
       const nextIdx = getNextTrackIndex({
         currentIndex: currentIdx,
         total: activeIds.length,
-        repeatMode: curSettings.shuffle ? 'off' : curSettings.repeatMode,
-        shuffle: curSettings.shuffle,
+        repeatMode: curSettings.repeatMode,
+        shuffle: false,
         isAutoEnd,
-        playedIndices: curSettings.shuffle ? playedIndices : undefined,
       });
 
       if (nextIdx === -1) {
@@ -724,19 +793,12 @@ export default function App() {
         return;
       }
 
-      if (curSettings.shuffle) {
-        if (currentIdx >= 0 && nextIdx !== currentIdx) {
-          setShuffleHistory((prev) => [...prev.slice(-99), currentIdx]);
-        }
-        playedSet.add(activeIds[nextIdx]);
-      }
-
       const nextTrack = allTracks.find((t) => t.id === activeIds[nextIdx]);
       if (nextTrack) {
         void playTrack(nextTrack);
       }
     },
-    [playTrack]
+    [notify, playTrack]
   );
 
   const handlePrevTrack = useCallback(() => {
@@ -795,7 +857,11 @@ export default function App() {
     audioEngine.setCallbacks({
       onTimeUpdate: (pos, dur) => {
         setCurrentTime(pos);
-        if (dur > 0) setDuration(dur);
+        currentTimeRef.current = pos;
+        if (dur > 0) {
+          setDuration(dur);
+          durationRef.current = dur;
+        }
         if (Math.abs(pos - lastSavedPosRef.current) >= 4) {
           lastSavedPosRef.current = pos;
           const id = stateRef.current.currentTrackId;
@@ -1886,11 +1952,36 @@ export default function App() {
     }
   };
 
+  const handleResetShuffleCycle = useCallback(() => {
+    shufflePlayedIdsRef.current = new Set(currentTrackId ? [currentTrackId] : []);
+    recentArtistKeysRef.current = [];
+    setShuffleHistory([]);
+    setShufflePlayedVersion((v) => v + 1);
+    notify('Shuffle cycle reset — every song is back in rotation.', 'info');
+  }, [currentTrackId, notify]);
+
+  const shuffleCycleStats = useMemo(() => {
+    const useLibrary = settings.shuffleSettings?.noRepeatScope === 'library';
+    const validIds = new Set(tracks.map((t) => t.id));
+    const poolIds =
+      !useLibrary && playbackOrderIds.length > 0
+        ? playbackOrderIds.filter((id) => validIds.has(id))
+        : tracks.map((t) => t.id);
+    const poolSet = new Set(poolIds);
+    let playedCount = 0;
+    for (const id of shufflePlayedIdsRef.current) {
+      if (poolSet.has(id)) playedCount += 1;
+    }
+    return { playedCount, poolCount: poolIds.length };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tracks, playbackOrderIds, settings.shuffleSettings?.noRepeatScope, shufflePlayedVersion]);
+
   const handleToggleShuffle = () => {
     const nextShuffle = !settings.shuffle;
     if (nextShuffle) {
       shufflePlayedIdsRef.current = new Set(currentTrackId ? [currentTrackId] : []);
       setShuffleHistory([]);
+      setShufflePlayedVersion((v) => v + 1);
       updateSettings({ shuffle: true, repeatMode: 'off' });
       notify('Smart shuffle on (loop turned off)', 'info');
     } else {
@@ -2514,7 +2605,10 @@ export default function App() {
                   scanProgress={scanProgress}
                   sleepMinutes={sleepMinutes}
                   resolvedZoom={resolvedZoom}
+                  shufflePlayedCount={shuffleCycleStats.playedCount}
+                  shufflePoolCount={shuffleCycleStats.poolCount}
                   onUpdateSettings={updateSettings}
+                  onResetShuffleCycle={handleResetShuffleCycle}
                   onAddFolder={handleAddFolder}
                   onRemoveFolder={(id) => {
                     const target = folders.find((f) => f.id === id);
@@ -2608,9 +2702,17 @@ export default function App() {
                   onPlayTrack={(t, list) => void playTrack(t, list)}
                   onShuffleTracks={(list) => {
                     if (list.length === 0) return;
-                    const idx = Math.floor(Math.random() * list.length);
+                    const picked = selectSmartShuffleTrackIndex({
+                      tracks: list,
+                      currentIndex: -1,
+                      playedIds: new Set(),
+                      recentArtistKeys: recentArtistKeysRef.current,
+                      settings: settings.shuffleSettings,
+                    });
+                    const idx = picked.index >= 0 ? picked.index : 0;
                     shufflePlayedIdsRef.current = new Set([list[idx].id]);
                     setShuffleHistory([]);
+                    setShufflePlayedVersion((v) => v + 1);
                     updateSettings({ shuffle: true, repeatMode: 'off' });
                     void playTrack(list[idx], list);
                   }}
