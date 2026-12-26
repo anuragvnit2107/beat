@@ -40,6 +40,10 @@ test('expandUserPath expands Windows env vars, quotes, and tilde cleanly', () =>
     'C:\\Users\\Anurag\\OneDrive\\Lyrics'
   );
   assert.equal(expandUserPath('~/Lyrics', env, '/home/anurag'), '/home/anurag/Lyrics');
+  assert.equal(
+    expandUserPath('~/Lyrics', env, 'C:\\Users\\Anurag'),
+    'C:\\Users\\Anurag\\Lyrics'
+  );
   assert.equal(expandUserPath('   ', env, '/home/anurag'), '');
 });
 
