@@ -1,0 +1,33 @@
+{
+  "id": "/",
+  "name": "beats — Personal Music Player",
+  "short_name": "beats",
+  "description": "A local-first desktop music player with Liquid Glass light and Pure Dark themes, adaptive album-art colors, folder sync, synchronized LRC lyrics, playlists, and a draggable mini player widget.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "orientation": "any",
+  "categories": ["music", "entertainment"],
+  "icons": [
+    {
+      "src": "/icons/beats-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/beats-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/beats-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

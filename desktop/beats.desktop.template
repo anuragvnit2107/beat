@@ -1,0 +1,21 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Beats
+GenericName=Music Player
+Comment=Local-first music player with adaptive themes, synced lyrics, and mini player
+Exec=__BEATS_BIN__ %F
+TryExec=__BEATS_BIN__
+Icon=beats
+Terminal=false
+StartupNotify=true
+StartupWMClass=io.beats.MusicPlayer
+Categories=AudioVideo;Audio;Player;Music;
+Keywords=music;audio;player;beats;mp3;flac;wav;m4a;wma;ogg;opus;lyrics;playlist;
+MimeType=audio/mpeg;audio/mp3;audio/flac;audio/x-flac;audio/wav;audio/x-wav;audio/wave;audio/ogg;audio/x-vorbis+ogg;audio/opus;audio/mp4;audio/x-m4a;audio/m4a;audio/aac;audio/x-aac;audio/aiff;audio/x-aiff;audio/webm;audio/x-ms-wma;audio/x-matroska;audio/x-ape;audio/x-wavpack;audio/amr;audio/3gpp;audio/x-mpegurl;application/vnd.apple.mpegurl;
+Actions=MiniPlayer;
+
+[Desktop Action MiniPlayer]
+Name=Open Mini Player
+Exec=__BEATS_BIN__ --mini
+Icon=beats

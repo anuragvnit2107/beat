@@ -1,0 +1,72 @@
+appId: com.beats.musicplayer
+productName: Beats
+copyright: Copyright © 2026 Beats
+
+directories:
+  output: release
+  buildResources: build
+
+files:
+  - dist/**/*
+  - electron/**/*
+  - build/icon.png
+  - build/icon.ico
+  - package.json
+  - "!electron/*.test.*"
+
+extraMetadata:
+  main: electron/main.cjs
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+  icon: build/icon.ico
+  artifactName: Beats-${version}-Windows-11-${arch}.${ext}
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Beats
+  deleteAppDataOnUninstall: false
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico
+
+fileAssociations:
+  - ext: mp3
+    name: MP3 Audio
+    role: Viewer
+  - ext: flac
+    name: FLAC Audio
+    role: Viewer
+  - ext: wav
+    name: WAV Audio
+    role: Viewer
+  - ext: m4a
+    name: M4A Audio
+    role: Viewer
+  - ext: ogg
+    name: OGG Audio
+    role: Viewer
+  - ext: opus
+    name: Opus Audio
+    role: Viewer
+  - ext: aac
+    name: AAC Audio
+    role: Viewer
+  - ext: wma
+    name: WMA Audio
+    role: Viewer
+  - ext: webm
+    name: WebM Audio
+    role: Viewer
+  - ext: lrc
+    name: Synced Lyrics File
+    role: Editor

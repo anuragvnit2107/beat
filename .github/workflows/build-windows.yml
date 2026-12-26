@@ -1,0 +1,64 @@
+name: Build Windows 11 Installer
+
+on:
+  push:
+    branches: [main, master]
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install app dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Install Electron packager tools
+        run: npm install --no-save electron electron-builder
+
+      - name: Ensure Windows icon exists
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path build | Out-Null
+          if (-not (Test-Path build/icon.png)) {
+            Copy-Item public/icons/beats-512.png build/icon.png
+          }
+
+      - name: Type-check and run unit tests
+        run: |
+          npm run lint
+          npx tsx --test electron/helpers.test.ts src/utils/playbackLogic.test.ts src/utils/lyricsFolder.test.ts src/utils/settingsSearch.test.ts
+
+      - name: Build web frontend bundle
+        run: npm run build
+
+      - name: Build Windows 11 installer (.exe) and portable app
+        run: npx electron-builder --win nsis portable --x64 --config electron-builder.yml --publish never
+
+      - name: Upload Windows 11 installer artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Beats-Windows-11-Installer
+          path: |
+            release/*.exe
+            release/*.blockmap
+          if-no-files-found: error
+
+      - name: Publish GitHub Release on version tags
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release/*.exe
