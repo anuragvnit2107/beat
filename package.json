@@ -2,6 +2,8 @@
   "name": "react-example",
   "private": true,
   "version": "1.0.0",
+  "description": "Beats music player for Windows",
+  "author": "Anurag Soni",
   "type": "module",
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",
