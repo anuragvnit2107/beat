@@ -190,7 +190,8 @@ function expandUserPath(rawPath, env = process.env, homeDir = os.homedir()) {
   if (cleaned === '~') {
     cleaned = homeDir;
   } else if (cleaned.startsWith('~/') || cleaned.startsWith('~\\')) {
-    cleaned = path.join(homeDir, cleaned.slice(2));
+    const pathApi = homeDir.includes('\\') ? path.win32 : path.posix;
+    cleaned = pathApi.join(homeDir, cleaned.slice(2));
   }
 
   return cleaned;
