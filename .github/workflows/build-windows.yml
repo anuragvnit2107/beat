@@ -21,18 +21,26 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
 
       - name: Install app dependencies
-        run: npm install --no-audit --no-fund
+        run: npm install --no-audit --no-fund --legacy-peer-deps
 
       - name: Install Electron packager tools
-        run: npm install --no-save electron electron-builder
+        run: npm install --no-save --no-audit --no-fund --legacy-peer-deps electron electron-builder
 
       - name: Verify dark and light Windows icons exist
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path build | Out-Null
+          if (Test-Path electron/assets) {
+            foreach ($f in @("icon.png", "icon.ico", "icon-dark.png", "icon-dark.ico", "icon-light.png", "icon-light.ico")) {
+              $src = Join-Path "electron/assets" $f
+              $dst = Join-Path "build" $f
+              if ((-not (Test-Path $dst)) -and (Test-Path $src)) {
+                Copy-Item $src $dst
+              }
+            }
+          }
           if (-not (Test-Path build/icon.png)) {
             Copy-Item public/icons/beats-dark-512.png build/icon.png
           }
@@ -52,6 +60,8 @@ jobs:
         run: npm run build
 
       - name: Build Windows 11 installer (.exe) and portable app
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
         run: npx electron-builder --win nsis portable --x64 --config electron-builder.yml --publish never
 
       - name: Upload Windows 11 installer artifacts

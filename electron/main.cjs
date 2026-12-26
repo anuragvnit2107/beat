@@ -50,6 +50,7 @@ function resolveThemeIcon(theme) {
   const bases = [
     process.resourcesPath ? path.join(process.resourcesPath, 'icons') : '',
     path.resolve(__dirname, '..', 'build'),
+    path.resolve(__dirname, 'assets'),
   ].filter(Boolean);
   for (const base of bases) {
     for (const name of names) {
